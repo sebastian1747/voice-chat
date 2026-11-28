@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#00a86b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Voice Chat">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Voice Chat</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#151514);--card:light-dark(#fff,#1f1f1d);--ink:light-dark(#151514,#ececea);--mute:light-dark(#6b6b66,#9a9a94);--line:light-dark(#dededa,#33332f);--acc:#00a86b;--rec:#d93a3a;--me:light-dark(#e3f5ec,#173326)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;height:100dvh;display:flex;flex-direction:column;overscroll-behavior:none}
+header{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;flex:1}
+button,select,input,textarea{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,#mic:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+#settings{padding:16px;border-bottom:1px solid var(--line);background:var(--card);display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));max-height:70dvh;overflow-y:auto}
+#settings[hidden]{display:none}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+label input,label select,label textarea{font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:min(720px,88%);padding:10px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--me);border-color:transparent}
+.msg .play{margin-top:6px;font-size:13px;background:none;border:0;color:var(--acc);cursor:pointer;padding:4px 0}
+.empty{margin:auto;color:var(--mute);text-align:center;max-width:420px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 16px 4px}
+#mic{--lvl:0;width:84px;height:84px;border-radius:50%;border:0;background:var(--acc);color:#fff;cursor:pointer;font-size:15px;font-weight:600;transition:background .2s;box-shadow:0 0 0 calc(var(--lvl)*22px) rgba(0,168,107,.22)}
+#mic.on{background:var(--rec);box-shadow:0 0 0 calc(var(--lvl)*22px) rgba(217,58,58,.25)}
+#mic.on.speaking{background:#2f6fd6;box-shadow:0 0 0 10px rgba(47,111,214,.18)}
+#mic.on.thinking{background:#8a8a84}
+#status{font-size:14px;color:var(--mute);min-height:21px;text-align:center}
+#status.err{color:var(--rec)}
+footer{padding:8px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));display:flex;gap:8px;align-items:flex-end}
+footer textarea{flex:1;resize:none;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);max-height:140px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice Chat</h1>
+  <button class="btn" id="clear">Neu</button>
+  <button class="btn" id="toggleSet">Einstellungen</button>
+</header>
+
+<section id="settings" hidden>
+  <label>OpenRouter API Key<input id="orKey" type="password" autocomplete="off" placeholder="sk-or-v1-..."></label>
+  <label>OpenRouter Modell
+    <input id="modelFilter" type="search" placeholder="Modelle filtern, z.B. claude, free, gpt">
+    <div class="row"><select id="orModel" style="flex:1"><option value="anthropic/claude-sonnet-4.5">anthropic/claude-sonnet-4.5</option></select><button class="btn" id="loadModels">Neu laden</button></div>
+    <span id="modelInfo"></span>
+  </label>
+  <label>ElevenLabs API Key<input id="elKey" type="password" autocomplete="off"></label>
+  <label>Stimme
+    <div class="row"><select id="voice" style="flex:1"><option value="JBFqnCBsd6RMkjVDRZzb">George (Standard)</option></select><button class="btn" id="loadVoices">Laden</button></div>
+  </label>
+  <label>TTS Modell
+    <select id="ttsModel">
+      <option value="eleven_flash_v2_5">Flash v2.5 (am schnellsten, ohne Geräusche)</option>
+      <option value="eleven_v3_conversational">v3 Conversational (schnell, mit Geräuschen)</option>
+      <option value="eleven_v4_turbo">v4 Turbo (schnell, mit Geräuschen)</option>
+      <option value="eleven_v3">v3 (sehr ausdrucksstark, langsamer)</option>
+      <option value="eleven_v4">v4 (beste Qualität, langsamer)</option>
+      <option value="eleven_multilingual_v2">Multilingual v2 (ohne Geräusche)</option>
+    </select>
+    <span id="tagHint"></span>
+  </label>
+  <label>Sprache
+    <select id="lang">
+      <option value="de" selected>Deutsch</option>
+      <option value="en">Englisch</option>
+      <option value="es">Spanisch</option>
+      <option value="fr">Französisch</option>
+      <option value="it">Italienisch</option>
+      <option value="pt">Portugiesisch</option>
+      <option value="nl">Niederländisch</option>
+      <option value="pl">Polnisch</option>
+      <option value="tr">Türkisch</option>
+      <option value="ru">Russisch</option>
+      <option value="">Automatisch erkennen</option>
+    </select>
+  </label>
+  <label>Empfindlichkeit Mikrofon
+    <select id="sens">
+      <option value="4.5">Niedrig (laute Umgebung)</option>
+      <option value="3" selected>Mittel</option>
+      <option value="2">Hoch (leise Stimme)</option>
+    </select>
+  </label>
+  <label>Pause bis zum Senden
+    <select id="pause">
+      <option value="800">0,8 Sekunden</option>
+      <option value="1300" selected>1,3 Sekunden</option>
+      <option value="2000">2 Sekunden</option>
+      <option value="3000">3 Sekunden</option>
+    </select>
+  </label>
+  <label>Systemprompt<textarea id="sys" rows="3" placeholder="Wer soll die KI sein? z.B. Du bist Mila, meine beste Freundin...">Du bist ein freundlicher Gesprächspartner.</textarea><span>Regeln für kurze, gesprochene Antworten hängt die App automatisch an.</span></label>
+  <div>
+    <label class="chk"><input id="tags" type="checkbox" checked> Stimmgeräusche (lachen, seufzen, flüstern...)</label>
+    <label class="chk"><input id="bargein" type="checkbox"> Unterbrechen erlaubt (mit Kopfhörern empfohlen)</label>
+    <label class="chk"><input id="autoplay" type="checkbox" checked> Getippte Nachrichten auch vorlesen</label>
+  </div>
+  <div class="row"><button class="btn pri" id="save">Speichern</button></div>
+</section>
+
+<main id="log"></main>
+<div class="stage">
+  <button id="mic" aria-label="Gespräch starten">Start</button>
+  <div id="status"></div>
+</div>
+<footer>
+  <textarea id="input" rows="1" placeholder="Oder hier tippen"></textarea>
+  <button class="btn pri" id="send">Senden</button>
+</footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('vc_' + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('vc_' + k, v); } catch {} }
+};
+const fields = ['orKey', 'orModel', 'elKey', 'voice', 'ttsModel', 'sys', 'sens', 'pause', 'lang'];
+const lang = () => store.get('lang', 'de');
+const checks = ['autoplay', 'bargein', 'tags'];
+const ttsModel = () => store.get('ttsModel', 'eleven_flash_v2_5');
+const tagModel = () => /eleven_v[34]/.test(ttsModel());
+const tagsOn = () => tagModel() && store.get('tags', '1') === '1';
+const TAG_RE = /\[[^\]\n]{1,40}\]/g;
+function updateTagHint() {
+  $('tagHint').textContent = $('tags').checked && !/eleven_v[34]/.test($('ttsModel').value)
+    ? 'Für Stimmgeräusche ein v3- oder v4-Modell wählen.' : '';
+}
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+const player = new Audio();
+let history = [], models = [];
+// Gesprächszustand: idle | listening | thinking | speaking
+let conv = false, phase = 'idle', stream = null, actx = null, analyser = null, vadTimer = null, recorder = null;
+let heard = false, speechMs = 0, silenceMs = 0, segStart = 0, noise = 0.008, bargeMs = 0, abortCtl = null;
+
+function status(t, err) { $('status').textContent = t || ''; $('status').className = err ? 'err' : ''; }
+function setPhase(p) {
+  phase = p;
+  const m = $('mic');
+  m.classList.toggle('speaking', p === 'speaking');
+  m.classList.toggle('thinking', p === 'thinking');
+}
+
+/* ---------- Einstellungen ---------- */
+function addOpt(sel, value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); }
+function loadSettings() {
+  const v = store.get('voice', '');
+  if (v && v !== 'JBFqnCBsd6RMkjVDRZzb') addOpt($('voice'), v, store.get('voiceName', '') || v);
+  const m = store.get('orModel', '');
+  if (m && m !== 'anthropic/claude-sonnet-4.5') addOpt($('orModel'), m, m);
+  for (const f of fields) { const x = store.get(f, null); if (x !== null) $(f).value = x; }
+  for (const c of checks) { const x = store.get(c, null); if (x !== null) $(c).checked = x === '1'; }
+  if (!$('orKey').value || !$('elKey').value) $('settings').hidden = false;
+}
+function saveSettings() {
+  for (const f of fields) store.set(f, $(f).value.trim());
+  store.set('voiceName', $('voice').selectedOptions[0]?.textContent || '');
+  for (const c of checks) store.set(c, $(c).checked ? '1' : '0');
+  $('settings').hidden = true; status('Gespeichert');
+}
+
+/* ---------- Modelle & Stimmen ---------- */
+const price = p => { const n = parseFloat(p) * 1e6; return isNaN(n) ? '?' : n === 0 ? '0' : n < 0.1 ? n.toFixed(3) : n.toFixed(2); };
+function fillModels() {
+  const q = $('modelFilter').value.trim().toLowerCase();
+  const cur = $('orModel').value;
+  const list = models.filter(m => !q || (m.id + ' ' + m.name).toLowerCase().includes(q));
+  $('orModel').innerHTML = '';
+  for (const m of list) addOpt($('orModel'), m.id, m.name + '  ·  $' + price(m.pricing?.prompt) + ' / $' + price(m.pricing?.completion) + ' pro 1M');
+  if (cur && !list.some(m => m.id === cur)) { addOpt($('orModel'), cur, cur); $('orModel').prepend($('orModel').lastElementChild); }
+  $('orModel').value = cur || (list[0] && list[0].id) || '';
+  $('modelInfo').textContent = models.length ? list.length + ' von ' + models.length + ' Modellen · Preis Input / Output' : '';
+}
+async function loadModels() {
+  $('modelInfo').textContent = 'Lade Modelle...';
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    models = ((await r.json()).data || []).sort((a, b) => a.name.localeCompare(b.name));
+    fillModels();
+  } catch (e) { $('modelInfo').textContent = 'Modelle konnten nicht geladen werden: ' + e.message; }
+}
+async function loadVoices() {
+  const key = $('elKey').value.trim(); if (!key) return status('ElevenLabs Key fehlt', true);
+  status('Lade Stimmen...');
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const j = await r.json(); const cur = $('voice').value;
+    $('voice').innerHTML = '';
+    for (const v of j.voices || []) addOpt($('voice'), v.voice_id, v.name);
+    if ([...$('voice').options].some(o => o.value === cur)) $('voice').value = cur;
+    status((j.voices || []).length + ' Stimmen geladen');
+  } catch (e) { status('Stimmen: ' + e.message, true); }
+}
+
+/* ---------- Chat ---------- */
+function render() {
+  const log = $('log');
+  if (!history.length) { log.innerHTML = '<div class="empty">Drück einmal auf Start und sprich einfach los. Sobald du eine kurze Pause machst, wird gesendet, die Antwort vorgelesen und danach wieder zugehört.</div>'; return; }
+  log.innerHTML = '';
+  for (const m of history) {
+    const d = document.createElement('div'); d.className = 'msg ' + m.role; d.textContent = m.content;
+    if (m.role === 'assistant' && m.content) {
+      const b = document.createElement('button'); b.className = 'play'; b.textContent = 'Nochmal vorlesen';
+      b.onclick = () => speak(m.content); d.appendChild(document.createElement('br')); d.appendChild(b);
+    }
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+async function ask(text, spoken) {
+  const key = store.get('orKey', '');
+  if (!key) { $('settings').hidden = false; status('OpenRouter Key fehlt', true); return resume(); }
+  stopAudio(); setPhase('thinking');
+  history.push({ role: 'user', content: text }, { role: 'assistant', content: '' });
+  render(); status('Denkt nach... (' + (store.get('orModel', '') || $('orModel').value).split('/').pop() + ')');
+  const reply = history[history.length - 1];
+  const persona = store.get('sys', '').trim() || 'Du bist ein freundlicher Gesprächspartner.';
+  const sysText = persona + '\n\nWichtige Regeln: Bleib in jeder Antwort konsequent in der oben beschriebenen Rolle und sprich als diese Person, auch wenn du gefragt wirst, wer du bist. Das hier ist ein gesprochenes Gespräch: antworte kurz in ein bis drei natürlichen Sätzen, in der Sprache des Nutzers, ohne Markdown, ohne Listen und ohne Emojis.';
+  const tagText = tagsOn()
+    ? '\n\nDeine Antworten werden mit einer ausdrucksstarken Stimme vorgelesen. Du kannst Stimmgeräusche und Sprechweisen mit englischen Audio-Tags in eckigen Klammern direkt in den Text schreiben, zum Beispiel [laughs], [chuckles], [sighs], [whispers], [excited], [sarcastic], [curious], [gasps], [clears throat]. Setze sie dort, wo ein Mensch so reagieren würde, meist höchstens ein oder zwei pro Antwort und nicht in jeder Antwort. Die Tags sind immer englisch, der restliche Text bleibt in der Sprache des Nutzers. Andere eckige Klammern benutzt du nicht.'
+    : '';
+  const msgs = [{ role: 'system', content: sysText + tagText }, ...history.slice(0, -1)];
+  abortCtl = new AbortController();
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST', signal: abortCtl.signal,
+      headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Title': 'Voice Chat' },
+      body: JSON.stringify({ model: store.get('orModel', '') || $('orModel').value, messages: msgs, stream: true })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 300));
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+      for (const l of lines) {
+        if (!l.startsWith('data: ')) continue;
+        const data = l.slice(6).trim(); if (data === '[DONE]') continue;
+        try {
+          const d = JSON.parse(data).choices?.[0]?.delta?.content;
+          if (d) { reply.content += d; $('log').lastElementChild.textContent = reply.content; $('log').scrollTop = 1e9; }
+        } catch {}
+      }
+    }
+    render();
+    if (reply.content && (conv || spoken || $('autoplay').checked)) await speak(reply.content);
+    else { status(''); resume(); }
+  } catch (e) {
+    history.splice(-2); render();
+    if (e.name !== 'AbortError') { if (!spoken) $('input').value = text; status('OpenRouter: ' + e.message, true); }
+    resume(1500);
+  }
+}
+
+/* ---------- Sprachausgabe ---------- */
+function stopAudio() { player.pause(); player.onended = null; }
+async function speak(text) {
+  const key = store.get('elKey', ''); if (!key) { status('ElevenLabs Key fehlt', true); return resume(); }
+  stopAudio(); setPhase('speaking'); status('Erzeuge Sprache...');
+  // Modelle ohne Tag-Unterstützung würden "[laughs]" vorlesen, also entfernen
+  const spoken = tagModel() ? text : text.replace(TAG_RE, '').replace(/\s{2,}/g, ' ').trim();
+  if (!spoken) { status(''); return resume(); }
+  try {
+    const url0 = 'https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(store.get('voice', 'JBFqnCBsd6RMkjVDRZzb')) + '?output_format=mp3_44100_128';
+    const call = withLang => fetch(url0, {
+      method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg' },
+      body: JSON.stringify(Object.assign({ text: spoken, model_id: ttsModel() }, withLang ? { language_code: lang() } : {}))
+    });
+    const wantLang = !!lang() && ttsModel() !== 'eleven_multilingual_v2' && ttsModel() !== 'eleven_flash_v2';
+    let r = await call(wantLang);
+    // Falls ein Modell language_code nicht annimmt: ohne nochmal versuchen
+    if (!r.ok && wantLang && r.status >= 400 && r.status < 500 && r.status !== 401) r = await call(false);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    if (phase !== 'speaking') return; // inzwischen unterbrochen
+    const url = URL.createObjectURL(await r.blob());
+    player.src = url; bargeMs = 0;
+    player.onended = () => { URL.revokeObjectURL(url); status(''); resume(); };
+    status(conv && $('bargein').checked ? 'Spricht... (einfach reinreden zum Unterbrechen)' : 'Spricht...');
+    await player.play();
+  } catch (e) { status('ElevenLabs TTS: ' + e.message, true); resume(1500); }
+}
+
+/* ---------- Gesprächsmodus mit Sprach-Erkennung ---------- */
+function resume(delay) {
+  if (!conv) { setPhase('idle'); return; }
+  if (delay) setTimeout(() => conv && phase !== 'listening' && listen(), delay); else listen();
+}
+
+function listen() {
+  if (!conv) return;
+  stopAudio(); setPhase('listening');
+  heard = false; speechMs = 0; silenceMs = 0; segStart = performance.now();
+  const parts = [];
+  const rec = new MediaRecorder(stream);
+  recorder = rec;
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = () => { if (rec.send) transcribe(new Blob(parts, { type: rec.mimeType || 'audio/webm' })); };
+  rec.start(250);
+  status('Ich höre zu, sprich einfach los');
+}
+function endSegment() {
+  setPhase('thinking'); status('Verstehe...');
+  if (recorder && recorder.state !== 'inactive') { recorder.send = true; recorder.stop(); }
+}
+function dropSegment() { if (recorder && recorder.state !== 'inactive') recorder.stop(); }
+
+async function transcribe(blob) {
+  if (!conv) return;
+  try {
+    const fd = new FormData();
+    fd.append('model_id', 'scribe_v1');
+    fd.append('tag_audio_events', 'false');
+    if (lang()) fd.append('language_code', lang());
+    fd.append('file', blob, 'speech.' + (blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'));
+    const r = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': store.get('elKey', '') }, body: fd });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const text = ((await r.json()).text || '').replace(/\([^)]*\)/g, '').trim();
+    if (!conv) return;
+    if (text.replace(/[\s.,!?…-]/g, '').length < 2) return listen();
+    ask(text, true);
+  } catch (e) { status('ElevenLabs STT: ' + e.message, true); resume(2000); }
+}
+
+function vadTick(buf, dt) {
+  analyser.getFloatTimeDomainData(buf);
+  let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+  const rms = Math.sqrt(s / buf.length);
+  const thr = Math.max(noise * parseFloat(store.get('sens', '3')), 0.01);
+  $('mic').style.setProperty('--lvl', phase === 'listening' ? Math.min(1, rms / (thr * 2)).toFixed(2) : 0);
+
+  if (phase === 'listening') {
+    if (rms > thr) {
+      speechMs += dt; silenceMs = 0;
+      if (!heard && speechMs > 220) { heard = true; status('Höre...'); }
+    } else if (heard) {
+      silenceMs += dt;
+    } else {
+      noise = noise * 0.97 + rms * 0.03;          // Grundrauschen nachführen
+      speechMs = Math.max(0, speechMs - dt);
+    }
+    const pause = parseInt(store.get('pause', '1300'), 10);
+    const len = performance.now() - segStart;
+    if (heard && (silenceMs > pause || len > 60000)) endSegment();
+    else if (!heard && len > 15000) { dropSegment(); listen(); } // Leerlauf: Aufnahme klein halten
+  } else if (phase === 'speaking' && $('bargein').checked && !player.paused) {
+    bargeMs = rms > thr * 1.8 ? bargeMs + dt : Math.max(0, bargeMs - dt);
+    if (bargeMs > 350) { stopAudio(); status('Unterbrochen'); listen(); }
+  }
+}
+
+async function startConv() {
+  player.src = SILENT; player.play().catch(() => {});  // Audio für spätere Wiedergabe freischalten
+  if (!store.get('elKey', '') || !store.get('orKey', '')) { $('settings').hidden = false; return status('Bitte erst beide Keys eintragen und speichern', true); }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { return status('Mikrofon: ' + e.message, true); }
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  await actx.resume().catch(() => {});
+  analyser = actx.createAnalyser(); analyser.fftSize = 1024;
+  actx.createMediaStreamSource(stream).connect(analyser);
+  conv = true;
+  $('mic').classList.add('on'); $('mic').textContent = 'Stop'; $('mic').setAttribute('aria-label', 'Gespräch beenden');
+  const buf = new Float32Array(analyser.fftSize); let last = performance.now();
+  vadTimer = setInterval(() => { const now = performance.now(); vadTick(buf, now - last); last = now; }, 40);
+  listen();
+}
+function stopConv() {
+  conv = false;
+  clearInterval(vadTimer);
+  if (abortCtl) abortCtl.abort();
+  if (recorder && recorder.state !== 'inactive') { recorder.send = false; recorder.stop(); }
+  stopAudio();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (actx) actx.close().catch(() => {});
+  stream = actx = analyser = recorder = null;
+  setPhase('idle');
+  const m = $('mic'); m.classList.remove('on'); m.textContent = 'Start'; m.style.setProperty('--lvl', 0); m.setAttribute('aria-label', 'Gespräch starten');
+  status('Gespräch beendet');
+}
+
+/* ---------- Events ---------- */
+$('mic').onclick = () => conv ? stopConv() : startConv();
+$('send').onclick = () => {
+  const t = $('input').value.trim(); if (!t || phase === 'thinking') return;
+  $('input').value = '';
+  if (conv) dropSegment();
+  player.src = SILENT; player.play().catch(() => {});
+  ask(t, false);
+};
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send').click(); } });
+$('toggleSet').onclick = () => $('settings').hidden = !$('settings').hidden;
+$('save').onclick = saveSettings;
+// Alles sofort automatisch speichern
+for (const f of fields) $(f).addEventListener('input', () => store.set(f, $(f).value.trim()));
+for (const f of fields) $(f).addEventListener('change', () => { store.set(f, $(f).value.trim()); if (f === 'voice') store.set('voiceName', $('voice').selectedOptions[0]?.textContent || ''); });
+for (const c of checks) $(c).addEventListener('change', () => store.set(c, $(c).checked ? '1' : '0'));
+$('loadVoices').onclick = loadVoices;
+$('loadModels').onclick = loadModels;
+$('modelFilter').oninput = fillModels;
+$('orModel').onchange = () => store.set('orModel', $('orModel').value);
+$('clear').onclick = () => { if (abortCtl) abortCtl.abort(); stopAudio(); history = []; render(); status(''); if (conv) listen(); };
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('mic').click(); } });
+
+$('ttsModel').addEventListener('change', updateTagHint);
+$('tags').addEventListener('change', updateTagHint);
+
+loadSettings(); updateTagHint(); render(); loadModels();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
